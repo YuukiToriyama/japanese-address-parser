@@ -1,0 +1,5 @@
+=END=
+住居表示,見本町一丁目
+blk_num,rsdt_num,rsdt_num2,lng,lat
+3,5,,139.71,35.71
+3,5,1,,

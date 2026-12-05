@@ -1,0 +1,2 @@
+# The municipality JSON contains byte offsets into these UTF-8 detail files.
+*.txt text eol=lf

@@ -1,0 +1,7 @@
+=END=
+地番,見本町字山下
+prc_num1,prc_num2,prc_num3,lng,lat
+7,1,,139.61,35.61
+地番,北町
+prc_num1,prc_num2,prc_num3,lng,lat
+7,2,,,

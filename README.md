@@ -41,6 +41,47 @@ fn main() {
 }
 ```
 
+### Local Geolonia v2 (native Rust)
+
+Open the generated `api/` directory containing `ja.json` and `ja/<prefecture>/<municipality>.json`. The constructor reads the town and municipality lists once. Reuse the returned parser throughout a batch. All subsequent lookups use memory or local files.
+
+```rust
+use japanese_address_parser::parser::Parser;
+
+fn main() -> std::io::Result<()> {
+    let parser = Parser::from_v2_directory("/data/geolonia-v2/api")?;
+    let parsed = parser.parse("東京都新宿区中井一丁目1番1号")?;
+    println!("{} {}", parsed.address.town, parsed.address.rest);
+    println!("{:?}", parsed.normalized.point);
+    let town_only = parser.normalize("東京都新宿区中井一丁目1番1号", 3)?;
+    assert_eq!(town_only.level, 3);
+    Ok(())
+}
+```
+
+Use Geolonia’s `run:01_make_prefecture_city` and `run:02_make_machi_aza` build steps for a town-level snapshot. For residential and parcel matching, build the full snapshot with `npm run run:all`, including the byte ranges and the `-住居表示.txt` and `-地番.txt` files. Keep each snapshot directory immutable for the lifetime of its parser. A requested detail file that is missing or truncated raises an I/O error. [Geolonia v2 build and data attribution](https://github.com/geolonia/japanese-addresses-v2#readme)
+
+`parse_with_level(address, level)` and `normalize(address, level)` accept 1 (prefecture), 2 (municipality), 3 (town) or 8 (verified residential or parcel number). `parse(address)` defaults to 8. The legacy `address.town` and `address.rest` retain their split. The separate normalized result has `pref`, `city`, `town`, `addr`, `other`, `level`, `point`, and source `metadata`. A matched koaza may extend the normalized town. Unmatched fields are omitted from serialized output. The WGS84 point carries its own level, so a verified number can use a town or municipality position when the detailed record has no coordinates. A completely unmatched input returns level 0. [Upstream result format](https://github.com/geolonia/normalize-japanese-addresses#readme)
+
+### Geolonia v2 over HTTPS (native Rust)
+
+```rust
+use japanese_address_parser::{parser::Parser, v2::DEFAULT_V2_URL};
+
+fn main() -> std::io::Result<()> {
+    let parser = Parser::from_v2_url(DEFAULT_V2_URL)?;
+    for input in ["東京都新宿区中井一丁目1番1号", "東京都新宿区北町1-1"] {
+        let n = parser.normalize(input, 8)?;
+        println!("{input} {} {:?}", n.level, n.point);
+    }
+    Ok(())
+}
+```
+
+Opening an HTTPS parser fetches `ja.json` once. Levels 1 and 2 use that index alone. At levels 3 and 8, the parser fetches and indexes each visited municipality’s town list on first use. For house or parcel lookups, it requests the town’s byte range and keeps recently used sections in memory, up to 1,024 sections and 32 MiB in total. Different numbers in the same section reuse the download. Concurrent workers sharing a parser also share these caches. Failed fetches return an I/O error and can be retried on the next call.
+
+Reuse one parser per batch. Opening a new parser fetches the current upstream index and starts fresh caches. For a mirror, pass its `api` directory URL or the full `api/ja.json` URL. The HTTPS API is synchronous. In a Tokio application, construct and use it in `spawn_blocking`.
+
 ## Wasm support
 
 [![npmjs](https://img.shields.io/npm/v/%40toriyama/japanese-address-parser)](https://www.npmjs.com/package/@toriyama/japanese-address-parser)

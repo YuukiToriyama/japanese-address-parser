@@ -43,6 +43,51 @@ for address in addresses:
 {'town': '日本大通', 'city': '横浜市中区', 'prefecture': '神奈川県', 'rest': '1'}
 ```
 
+### Offline v2 batches
+
+Open a local snapshot once and stream addresses through the parser. Pass the `api` directory containing `ja.json`. Use `level=3` for a town-only snapshot. The default of 8 also looks up residential and parcel numbers in the local detail files. [Snapshot preparation](../README.md#local-geolonia-v2-native-rust)
+
+```python
+from japanese_address_parser_py import Parser
+
+parser = Parser.from_v2_directory("/data/geolonia-v2/api")
+result = parser.parse("東京都新宿区中井一丁目1番1号")
+print(result.address)  # town = 中井一丁目, rest = 1番1号
+print(result.level, result.point)  # point contains lat, lng and its own level
+
+with open("addresses.txt", encoding="utf-8") as rows:
+    for row in rows:
+        normalized = parser.normalize(row.rstrip("\r\n"), level=3)
+        print(normalized["level"], normalized.get("point"), normalized["other"])
+```
+
+`result.normalized` exposes the same flat dictionary as `normalize()`. `await parser.parse_async(address)` uses the same local snapshot. Town lists are shared across calls, and recently read house-number and parcel sections share a bounded in-memory cache. Keep the snapshot in place while parsing.
+
+On Linux, run the release binding in an isolated network namespace to reproduce a batch measurement:
+
+```sh
+unshare -Urn python benchmarks/local_v2.py /data/geolonia-v2/api addresses.txt --level 8
+```
+
+To check the original CSV corpus with the v2 canonical spellings, set `JAPANESE_ADDRESS_V2_DIR` and run `pytest tests/test_v2_fixtures.py`.
+
+### HTTPS v2 batches
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+from japanese_address_parser_py import Parser
+
+parser = Parser.from_v2_url()  # Geolonia's public HTTPS endpoint
+addresses = ["東京都新宿区中井一丁目1番1号", "東京都新宿区北町1-1"]
+with ThreadPoolExecutor(max_workers=4) as workers:
+    for result in workers.map(parser.parse, addresses):
+        print(result.level, result.point, result.address["rest"])
+```
+
+The HTTPS and directory constructors expose the same `parse`, `normalize` and `parse_async` methods. Pass a v2 API base URL to `from_v2_url(url)` to use a mirror. Each parser fetches the national index once and shares its municipality and detail caches across calls and threads. Level 3 fetches at most one town list per visited municipality. Level 8 also reads the detail ranges needed for the batch. Up to 1,024 recently used sections share a 32 MiB cache. Create a new parser to pick up a refreshed index.
+
+To compare all original fixtures with the public HTTPS endpoint, set `JAPANESE_ADDRESS_V2_DIR` to a matching local snapshot with detail files and run `JAPANESE_ADDRESS_V2_LIVE=1 pytest tests/test_v2_fixtures.py`.
+
 ### Parallel execution
 
 ```python

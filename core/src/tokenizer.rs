@@ -3,7 +3,7 @@ pub(crate) mod read_city_with_county_name_completion;
 pub(crate) mod read_prefecture;
 pub(crate) mod read_town;
 
-use crate::domain::common::token::{append_token, Token};
+use crate::domain::common::token::{Token, append_token};
 use std::marker::PhantomData;
 
 #[derive(Debug)]
@@ -27,6 +27,11 @@ pub struct Tokenizer<State> {
 }
 
 impl<T> Tokenizer<T> {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn remainder(&self) -> &str {
+        &self.rest
+    }
+
     fn get_prefecture_name(&self) -> Option<&str> {
         for token in &self.tokens {
             if let Token::Prefecture(prefecture_name) = token {
