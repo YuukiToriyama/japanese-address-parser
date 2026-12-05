@@ -66,10 +66,10 @@ with open("addresses.txt", encoding="utf-8") as rows:
 On Linux, run the release binding in an isolated network namespace to reproduce a batch measurement:
 
 ```sh
-unshare -Urn python benchmarks/local_v2.py /data/geolonia-v2/api addresses.txt --level 8
+unshare -Urn uv run --no-sync python benchmarks/local_v2.py /data/geolonia-v2/api addresses.txt --level 8
 ```
 
-To check the original CSV corpus with the v2 canonical spellings, set `JAPANESE_ADDRESS_V2_DIR` and run `pytest tests/test_v2_fixtures.py`.
+To check the original CSV corpus with the v2 canonical spellings, set `JAPANESE_ADDRESS_V2_DIR` and run `uv run pytest tests/test_v2_fixtures.py`.
 
 ### HTTPS v2 batches
 
@@ -84,9 +84,9 @@ with ThreadPoolExecutor(max_workers=4) as workers:
         print(result.level, result.point, result.address["rest"])
 ```
 
-The HTTPS and directory constructors expose the same `parse`, `normalize` and `parse_async` methods. Pass a v2 API base URL to `from_v2_url(url)` to use a mirror. Each parser fetches the national index once and shares its municipality and detail caches across calls and threads. Level 3 fetches at most one town list per visited municipality. Level 8 also reads the detail ranges needed for the batch. Up to 1,024 recently used sections share a 32 MiB cache. Create a new parser to pick up a refreshed index.
+The HTTPS and directory constructors expose the same `parse`, `normalize` and `parse_async` methods. Pass a v2 API base URL to `from_v2_url(url)` to use a mirror. Each parser fetches the national index once and shares its municipality and detail caches across calls and threads. Level 3 fetches each municipality’s town list on demand. A successful fetch is cached across calls and threads. If a fetch fails, the next request for that municipality retries it. Level 8 also reads the detail ranges needed for the batch. Up to 1,024 recently used sections share a 32 MiB cache. Create a new parser to pick up a refreshed index.
 
-To compare all original fixtures with the public HTTPS endpoint, set `JAPANESE_ADDRESS_V2_DIR` to a matching local snapshot with detail files and run `JAPANESE_ADDRESS_V2_LIVE=1 pytest tests/test_v2_fixtures.py`.
+To compare all original fixtures with the public HTTPS endpoint, set `JAPANESE_ADDRESS_V2_DIR` to a matching local snapshot with detail files and run `JAPANESE_ADDRESS_V2_LIVE=1 uv run pytest tests/test_v2_fixtures.py`.
 
 ### Parallel execution
 

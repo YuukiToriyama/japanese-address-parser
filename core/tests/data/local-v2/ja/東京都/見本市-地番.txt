@@ -5,3 +5,7 @@ prc_num1,prc_num2,prc_num3,lng,lat
 地番,北町
 prc_num1,prc_num2,prc_num3,lng,lat
 7,2,,,
+地番,見本町一丁目
+prc_num1,prc_num2,prc_num3,lng,lat
+3,5,,,
+7,1,,,

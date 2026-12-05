@@ -1,0 +1,23 @@
+{
+  "data": [
+    {
+      "machiaza_id": "0010000",
+      "oaza_cho": "見本町"
+    },
+    {
+      "machiaza_id": "0010001",
+      "oaza_cho": "見本町",
+      "koaza": "寺町通",
+      "point": [
+        135.76,
+        35.01
+      ],
+      "csv_ranges": {
+        "地番": {
+          "start": 0,
+          "length": 68
+        }
+      }
+    }
+  ]
+}

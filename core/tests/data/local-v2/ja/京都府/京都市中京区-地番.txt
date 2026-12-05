@@ -1,0 +1,3 @@
+地番,見本町寺町通
+prc_num1,prc_num2,prc_num3,lng,lat
+7,1,,,

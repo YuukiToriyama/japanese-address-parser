@@ -182,16 +182,20 @@ impl V2Parser {
             return Ok(result.finish(tokenizer.finish(), None));
         }
         let town_index = city.towns(&self.source)?;
-        let (base, tokenizer) = match tokenizer.read_town_with(|s| town_index.find(s)) {
+        let (town, mut tokenizer) = match tokenizer.read_town_with(|s| town_index.find(s)) {
             Ok(found) => found,
             Err(end) => return Ok(result.finish(end, Some(ParseErrorKind::Town))),
         };
         result.level = 3;
+        let base = town.base;
         let towns = &town_index.towns[&base];
-        let raw_rest = tokenizer.remainder();
-        let matched = towns
-            .iter()
-            .find_map(|row| row.after_koaza(raw_rest).map(|rest| (row, rest)));
+        let raw_rest = tokenizer.rest.as_str();
+        let matched = match town.street_row {
+            Some(index) => Some((&towns[index], raw_rest)),
+            None => towns
+                .iter()
+                .find_map(|row| row.after_koaza(raw_rest).map(|rest| (row, rest))),
+        };
         let (full_name, rest) = match matched {
             Some((row, rest)) => {
                 result.metadata.machi_aza = Some(row.metadata.clone());
@@ -210,32 +214,41 @@ impl V2Parser {
         };
         let (number, suffix) = address_number(rest);
         result.other = format!("{number}{suffix}");
-        if let Some((row, range)) = matched
-            .and_then(|(row, _)| row.range.map(|range| (row, range)))
-            .filter(|_| level == 8 && !number.is_empty())
-        {
-            let detail = self.details.lookup(
-                &self.source,
-                &city.path,
-                row.kind,
-                &full_name,
-                range,
-                &number,
-            )?;
-            if let Some(detail) = detail {
+        if let Some((row, _)) = matched.filter(|_| level == 8 && !number.is_empty()) {
+            for (kind, range) in [("住居表示", row.residential), ("地番", row.parcel)] {
+                let Some(range) = range else { continue };
+                let Some(detail) = self.details.lookup(
+                    &self.source,
+                    &city.path,
+                    kind,
+                    &full_name,
+                    range,
+                    &number,
+                )?
+                else {
+                    continue;
+                };
                 result.level = 8;
                 result.point = detail.point.or(result.point);
-                result.addr = Some(number);
+                result.addr = Some(number.clone());
                 result.other = suffix.to_owned();
-                if row.kind == "住居表示" {
+                if kind == "住居表示" {
                     result.metadata.rsdt = Some(detail.metadata);
                 } else {
                     result.metadata.chiban = Some(detail.metadata);
                 }
+                break;
+            }
+        }
+        if cfg!(feature = "format-house-number") {
+            if let Ok(formatted) = crate::formatter::house_number::format_house_number(&number) {
+                let start = raw_rest.len() - rest.trim_start().len();
+                let end = raw_rest.len() - suffix.len();
+                tokenizer.rest.replace_range(start..end, &formatted);
             }
         }
         result.town = Some(full_name);
-        Ok(result.finish(tokenizer.with_formatted_house_number().finish(), None))
+        Ok(result.finish(tokenizer.finish(), None))
     }
 }
 
@@ -265,20 +278,18 @@ fn japanese_number(text: &str) -> Option<u32> {
     total.checked_add(digits)
 }
 
+const HYPHENS: &str = "-－﹣−‐⁃‑‒–—﹘―⎯⏤ーｰ─━";
+
 fn address_number(rest: &str) -> (String, &str) {
     static NUMBER: LazyLock<regex::Regex> = LazyLock::new(|| {
-        let digits = r"([0-9〇一二三四五六七八九十百千]+)";
-        let separator = r"(?:番地?の?|の|[-－﹣−‐⁃‑‒–—﹘―⎯⏤ーｰ─━])";
+        let digits = r"([0-9]+|[〇一二三四五六七八九十百千]+)";
+        let separator = format!("(?:番地?の?|の|[{HYPHENS}])");
         regex::Regex::new(&format!(
-            "^{digits}(?:{separator}{digits})?(?:{separator}{digits})?(?:番地?|号)?"
+            "^[{HYPHENS}]?{digits}(?:{separator}{digits})?(?:{separator}{digits})?(?:番地?|号)?"
         ))
         .unwrap()
     });
-    let trimmed = rest.trim_start();
-    let rest = trimmed
-        .strip_prefix('-')
-        .filter(|s| s.starts_with(|c: char| c.is_ascii_digit()))
-        .unwrap_or(trimmed);
+    let rest = rest.trim_start();
     let Some(m) = NUMBER.captures(rest) else {
         return (String::new(), rest);
     };

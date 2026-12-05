@@ -27,10 +27,10 @@ impl Tokenizer<CityNameFound> {
             .map(|(town, tokenizer)| (town, tokenizer.with_formatted_house_number()))
     }
 
-    pub(crate) fn read_town_with(
+    pub(crate) fn read_town_with<T: AsRef<str>>(
         &self,
-        find: impl Fn(&str) -> Option<(String, String)>,
-    ) -> Result<(String, Tokenizer<TownNameFound>), Tokenizer<End>> {
+        find: impl Fn(&str) -> Option<(T, String)>,
+    ) -> Result<(T, Tokenizer<TownNameFound>), Tokenizer<End>> {
         let mut rest = format_fullwidth_numerals(&self.rest);
         if rest.contains("丁目") {
             rest = format_chome_with_arabic_numerals(&rest).unwrap_or(rest);
@@ -54,10 +54,12 @@ impl Tokenizer<CityNameFound> {
             match apply_all(&rest, &pattern).and_then(|it| find(&it)) {
                 None => continue,
                 Some((town_name, rest)) => {
+                    let tokens =
+                        append_token(&self.tokens, Token::Town(town_name.as_ref().to_owned()));
                     return Ok((
-                        town_name.clone(),
+                        town_name,
                         Tokenizer {
-                            tokens: append_token(&self.tokens, Token::Town(town_name)),
+                            tokens,
                             rest,
                             _state: PhantomData::<TownNameFound>,
                         },

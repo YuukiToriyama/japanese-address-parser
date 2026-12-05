@@ -74,8 +74,8 @@ struct TownInput {
 pub(super) struct Town {
     pub metadata: Arc<MachiAza>,
     pub suffix: String,
-    pub kind: &'static str,
-    pub range: Option<Range>,
+    pub residential: Option<Range>,
+    pub parcel: Option<Range>,
 }
 
 impl Town {
@@ -99,10 +99,22 @@ pub(super) struct City {
     towns: OnceCell<TownIndex>,
 }
 
+pub(super) struct TownName {
+    pub base: String,
+    // A street-first Kyoto alias has already consumed this row's koaza.
+    pub street_row: Option<usize>,
+}
+
+impl AsRef<str> for TownName {
+    fn as_ref(&self) -> &str {
+        &self.base
+    }
+}
+
 pub(super) struct TownIndex {
     // Several koaza can share the same legacy town. Pick the longest matching suffix.
     pub towns: HashMap<String, Vec<Town>>,
-    aliases: HashMap<String, String>,
+    aliases: HashMap<String, TownName>,
     max_name_chars: usize,
 }
 
@@ -248,24 +260,20 @@ impl TownIndex {
             if base.is_empty() {
                 continue;
             }
-            let kind = if meta.rsdt == Some(true) {
-                "住居表示"
-            } else {
-                "地番"
-            };
-            if kyoto && !suffix.is_empty() {
-                let street_first = format!("{suffix}{base}");
-                max_name_chars = max_name_chars.max(street_first.chars().count());
-                aliases
-                    .entry(street_first.chars().map(fold).collect())
-                    .or_insert_with(|| base.clone());
-            }
+            let residential = input
+                .csv_ranges
+                .get("住居表示")
+                .copied()
+                .filter(|_| meta.rsdt == Some(true));
             towns.entry(base).or_default().push(Town {
                 metadata: Arc::new(meta),
                 suffix,
-                kind,
-                range: input.csv_ranges.get(kind).copied(),
+                residential,
+                parcel: input.csv_ranges.get("地番").copied(),
             });
+        }
+        for rows in towns.values_mut() {
+            rows.sort_by_key(|r| std::cmp::Reverse(r.suffix.len()));
         }
         let mut names: Vec<_> = towns.keys().collect();
         names.sort();
@@ -273,10 +281,26 @@ impl TownIndex {
             max_name_chars = max_name_chars.max(base.chars().count());
             aliases
                 .entry(base.chars().map(fold).collect())
-                .or_insert_with(|| base.clone());
-        }
-        for rows in towns.values_mut() {
-            rows.sort_by_key(|r| std::cmp::Reverse(r.suffix.len()));
+                .or_insert_with(|| TownName {
+                    base: base.clone(),
+                    street_row: None,
+                });
+            if kyoto {
+                for (i, row) in towns[base]
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, row)| !row.suffix.is_empty())
+                {
+                    let street_first = format!("{}{base}", row.suffix);
+                    max_name_chars = max_name_chars.max(street_first.chars().count());
+                    aliases
+                        .entry(street_first.chars().map(fold).collect())
+                        .or_insert_with(|| TownName {
+                            base: base.clone(),
+                            street_row: Some(i),
+                        });
+                }
+            }
         }
         Ok(Self {
             towns,
@@ -285,7 +309,7 @@ impl TownIndex {
         })
     }
 
-    pub fn find(&self, input: &str) -> Option<(String, String)> {
+    pub fn find(&self, input: &str) -> Option<(TownName, String)> {
         use crate::formatter::informal_town_name_notation::format_informal_town_name_notation;
         use crate::util::converter::JapaneseNumber;
         static JO: LazyLock<regex::Regex> =
@@ -301,35 +325,34 @@ impl TownIndex {
         // A koaza-only name can coincide with an abbreviated official oaza. Prefer
         // that oaza, and still allow a more specific numbered chome below.
         let standalone = direct.as_ref().is_some_and(|(name, _)| {
-            self.towns[name]
+            self.towns[&name.base]
                 .iter()
                 .all(|r| r.metadata.oaza_cho.is_none() && r.metadata.chome.is_none())
         });
         if standalone {
             if let Some((name, _)) = &mut direct {
                 for prefix in ["大字", "字"] {
-                    let qualified = format!("{prefix}{name}");
+                    let qualified = format!("{prefix}{}", name.base);
                     if self.towns.contains_key(&qualified) {
-                        *name = qualified;
+                        name.base = qualified;
                         break;
                     }
                 }
             }
         }
-        // An exact bare town followed by a number keeps its legacy town/rest split.
-        if !standalone
-            && direct.as_ref().is_some_and(|(_, rest)| {
-                rest.is_empty() || rest.starts_with(|c: char| c.is_ascii_digit())
-            })
-        {
-            return direct;
+        if let Some((parent, rest)) = &direct {
+            if !standalone && (rest.is_empty() || rest.starts_with(|c: char| c.is_ascii_digit())) {
+                // Keep a two-part house number in the parent town. In N-B-H,
+                // N can be a chome when the dataset lists that child.
+                return self.abbreviated_chome(parent, rest).or(direct);
+            }
         }
         if let Some(formatted) = format_informal_town_name_notation(&grid) {
             if let Some(found) = self.prefix(&formatted) {
-                if found.0.contains("丁目")
+                if found.0.base.contains("丁目")
                     && direct
                         .as_ref()
-                        .is_none_or(|old| old.0.len() < found.0.len())
+                        .is_none_or(|old| old.0.base.len() < found.0.base.len())
                 {
                     return Some(found);
                 }
@@ -338,7 +361,31 @@ impl TownIndex {
         direct
     }
 
-    fn prefix(&self, input: &str) -> Option<(String, String)> {
+    fn abbreviated_chome(&self, parent: &TownName, rest: &str) -> Option<(TownName, String)> {
+        use crate::util::converter::JapaneseNumber;
+        static CHOME: LazyLock<regex::Regex> = LazyLock::new(|| {
+            let hyphens = super::HYPHENS;
+            regex::Regex::new(&format!("^([0-9]+)[{hyphens}]([0-9]+[{hyphens}][0-9]+)")).unwrap()
+        });
+        if parent.street_row.is_some() {
+            return None;
+        }
+        let captures = CHOME.captures(rest)?;
+        let chome = captures[1].parse::<i8>().ok()?.to_japanese_form()?;
+        let base = format!("{}{chome}丁目", parent.base);
+        self.towns.contains_key(&base).then(|| {
+            let rest = &rest[captures.get(2).unwrap().start()..];
+            (
+                TownName {
+                    base,
+                    street_row: None,
+                },
+                rest.to_owned(),
+            )
+        })
+    }
+
+    fn prefix(&self, input: &str) -> Option<(TownName, String)> {
         let mut key = String::new();
         let mut best = None;
         for (offset, c) in input.char_indices().take(self.max_name_chars) {
@@ -346,11 +393,19 @@ impl TownIndex {
             let end = offset + c.len_utf8();
             let prefix = &input[..end];
             if let Some((name, _)) = self.towns.get_key_value(prefix) {
-                best = Some((name, end));
+                best = Some((name, None, end));
             } else if let Some(name) = self.aliases.get(&key) {
-                best = Some((name, end));
+                best = Some((&name.base, name.street_row, end));
             }
         }
-        best.map(|(name, end)| (name.clone(), input[end..].to_owned()))
+        best.map(|(name, street_row, end)| {
+            (
+                TownName {
+                    base: name.clone(),
+                    street_row,
+                },
+                input[end..].to_owned(),
+            )
+        })
     }
 }
