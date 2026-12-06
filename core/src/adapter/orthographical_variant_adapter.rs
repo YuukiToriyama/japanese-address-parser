@@ -50,7 +50,7 @@ pub enum OrthographicalVariant {
 }
 
 impl OrthographicalVariant {
-    fn value(&self) -> &[char] {
+    pub(crate) fn value(&self) -> &[char] {
         use OrthographicalVariant::*;
         match self {
             の => &['の', 'ノ', '之'],

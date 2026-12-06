@@ -1,0 +1,60 @@
+{
+  "meta": {
+    "updated": 1
+  },
+  "data": [
+    {
+      "machiaza_id": "0010000",
+      "oaza_cho": "見本町",
+      "point": [
+        139.6,
+        35.6
+      ]
+    },
+    {
+      "machiaza_id": "0010001",
+      "oaza_cho": "見本町",
+      "chome": "一丁目",
+      "rsdt": true,
+      "point": [
+        139.7,
+        35.7
+      ],
+      "csv_ranges": {
+        "住居表示": {
+          "start": 6,
+          "length": 93
+        },
+        "地番": {
+          "start": 141,
+          "length": 75
+        }
+      }
+    },
+    {
+      "machiaza_id": "0010101",
+      "oaza_cho": "見本町",
+      "koaza": "字山下",
+      "csv_ranges": {
+        "地番": {
+          "start": 6,
+          "length": 79
+        }
+      }
+    },
+    {
+      "machiaza_id": "0020000",
+      "oaza_cho": "北町",
+      "point": [
+        139.8,
+        35.8
+      ],
+      "csv_ranges": {
+        "地番": {
+          "start": 85,
+          "length": 56
+        }
+      }
+    }
+  ]
+}

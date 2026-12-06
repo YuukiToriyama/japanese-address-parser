@@ -1,22 +1,36 @@
 use crate::adapter::orthographical_variant_adapter::{
     OrthographicalVariant, OrthographicalVariantAdapter,
 };
-use crate::domain::common::token::{append_token, Token};
+use crate::domain::common::token::{Token, append_token};
 use crate::formatter::chome_with_arabic_numerals::format_chome_with_arabic_numerals;
 use crate::formatter::fullwidth_character::format_fullwidth_numerals;
 use crate::formatter::house_number::format_house_number;
 use crate::formatter::informal_town_name_notation::format_informal_town_name_notation;
 use crate::formatter::prepend_aza::prepend_aza;
 use crate::formatter::prepend_oaza::prepend_oaza;
-use crate::formatter::{apply_all, Formatter};
+use crate::formatter::{Formatter, apply_all};
 use crate::tokenizer::{CityNameFound, End, Tokenizer, TownNameFound};
 use std::marker::PhantomData;
+
+use OrthographicalVariant::*;
+pub(crate) const TOWN_VARIANTS: &[OrthographicalVariant] = &[
+    の, ツ, ケ, 薮, 崎, 檜, 竈, 舘, 鰺, 脊, 渕, 己, 槇, 治, 佛, 澤, 恵, 穂, 梼, 蛍, 與, 瀧, 籠, 濱,
+    祗, 曾, 國, 鉋, 鷆, 斑, 櫻, 櫟, 冨, 鶯, 龍, 廣, 塚, 麴, 炮, 邇, 遙, 溪,
+];
 
 impl Tokenizer<CityNameFound> {
     pub(crate) fn read_town(
         &self,
         candidates: Vec<String>,
     ) -> Result<(String, Tokenizer<TownNameFound>), Tokenizer<End>> {
+        self.read_town_with(|input| find_town(input, &candidates))
+            .map(|(town, tokenizer)| (town, tokenizer.with_formatted_house_number()))
+    }
+
+    pub(crate) fn read_town_with<T: AsRef<str>>(
+        &self,
+        find: impl Fn(&str) -> Option<(T, String)>,
+    ) -> Result<(T, Tokenizer<TownNameFound>), Tokenizer<End>> {
         let mut rest = format_fullwidth_numerals(&self.rest);
         if rest.contains("丁目") {
             rest = format_chome_with_arabic_numerals(&rest).unwrap_or(rest);
@@ -37,27 +51,34 @@ impl Tokenizer<CityNameFound> {
             vec![format_informal_town_name_notation, prepend_aza],
         ];
         for pattern in formatter_sets_patterns {
-            match apply_all(&rest, &pattern).and_then(|it| find_town(&it, &candidates)) {
+            match apply_all(&rest, &pattern).and_then(|it| find(&it)) {
                 None => continue,
                 Some((town_name, rest)) => {
+                    let tokens =
+                        append_token(&self.tokens, Token::Town(town_name.as_ref().to_owned()));
                     return Ok((
-                        town_name.clone(),
+                        town_name,
                         Tokenizer {
-                            tokens: append_token(&self.tokens, Token::Town(town_name)),
-                            rest: if cfg!(feature = "format-house-number")
-                                && format_house_number(&rest).is_ok()
-                            {
-                                format_house_number(&rest).unwrap()
-                            } else {
-                                rest
-                            },
+                            tokens,
+                            rest,
                             _state: PhantomData::<TownNameFound>,
                         },
-                    ))
+                    ));
                 }
             }
         }
         Err(self.finish())
+    }
+}
+
+impl Tokenizer<TownNameFound> {
+    pub(crate) fn with_formatted_house_number(mut self) -> Self {
+        if cfg!(feature = "format-house-number") {
+            if let Ok(formatted) = format_house_number(&self.rest) {
+                self.rest = formatted;
+            }
+        }
+        self
     }
 }
 
@@ -70,6 +91,9 @@ fn find_town(input: &str, candidates: &[String]) -> Option<(String, String)> {
     // 住居表示施行済みの候補から試すようにする
     let candidates = [contains_chome, not_contains].concat();
 
+    let adapter = OrthographicalVariantAdapter {
+        variant_list: TOWN_VARIANTS.to_vec(),
+    };
     for candidate in candidates {
         if input.starts_with(candidate) {
             return Some((
@@ -77,13 +101,6 @@ fn find_town(input: &str, candidates: &[String]) -> Option<(String, String)> {
                 input.chars().skip(candidate.chars().count()).collect(),
             ));
         }
-        use OrthographicalVariant::*;
-        let adapter = OrthographicalVariantAdapter {
-            variant_list: vec![
-                の, ツ, ケ, 薮, 崎, 檜, 竈, 舘, 鰺, 脊, 渕, 己, 槇, 治, 佛, 澤, 恵, 穂, 梼, 蛍, 與,
-                瀧, 籠, 濱, 祗, 曾, 國, 鉋, 鷆, 斑, 櫻, 櫟, 冨, 鶯, 龍, 廣, 塚, 麴, 炮, 邇, 遙, 溪,
-            ],
-        };
         if let Some(result) = adapter.apply(input, candidate) {
             return Some(result);
         };

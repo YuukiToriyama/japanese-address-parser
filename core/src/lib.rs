@@ -23,6 +23,10 @@ pub mod experimental;
 mod formatter;
 pub mod http;
 mod interactor;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod v2;
+#[cfg(not(target_arch = "wasm32"))]
+pub use v2 as local;
 pub mod parser;
 mod repository;
 mod tokenizer;

@@ -57,6 +57,31 @@ impl Default for Parser {
 }
 
 impl Parser {
+    /// Open a v2 snapshot for synchronous, offline parsing on native targets.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_v2_directory(
+        path: impl AsRef<std::path::Path>,
+    ) -> std::io::Result<crate::v2::V2Parser> {
+        crate::v2::V2Parser::open(path)
+    }
+
+    /// Open a native v2 HTTP(S) parser. Reuse it to share cached lookups across calls.
+    ///
+    /// ```no_run
+    /// use japanese_address_parser::{parser::Parser, v2::DEFAULT_V2_URL};
+    ///
+    /// # fn main() -> std::io::Result<()> {
+    /// let parser = Parser::from_v2_url(DEFAULT_V2_URL)?;
+    /// let result = parser.parse("東京都新宿区中井一丁目1番1号")?;
+    /// println!("{} {:?}", result.normalized.level, result.normalized.point);
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_v2_url(url: &str) -> std::io::Result<crate::v2::V2Parser> {
+        crate::v2::V2Parser::from_url(url)
+    }
+
     /// Parses the given `address` asynchronously.
     pub async fn parse(&self, address: &str) -> ParseResult {
         let interactor = self.interactor.clone();
