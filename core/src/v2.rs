@@ -212,7 +212,11 @@ impl V2Parser {
             }
             None => (base, raw_rest),
         };
-        let (number, suffix) = address_number(rest);
+        let AddressNumber {
+            number,
+            suffix,
+            formatted,
+        } = address_number(rest);
         result.other = format!("{number}{suffix}");
         if let Some((row, _)) = matched.filter(|_| level == 8 && !number.is_empty()) {
             for (kind, range) in [("住居表示", row.residential), ("地番", row.parcel)] {
@@ -230,7 +234,7 @@ impl V2Parser {
                 };
                 result.level = 8;
                 result.point = detail.point.or(result.point);
-                result.addr = Some(number.clone());
+                result.addr = Some(number);
                 result.other = suffix.to_owned();
                 if kind == "住居表示" {
                     result.metadata.rsdt = Some(detail.metadata);
@@ -240,12 +244,10 @@ impl V2Parser {
                 break;
             }
         }
-        if cfg!(feature = "format-house-number") {
-            if let Ok(formatted) = crate::formatter::house_number::format_house_number(&number) {
-                let start = raw_rest.len() - rest.trim_start().len();
-                let end = raw_rest.len() - suffix.len();
-                tokenizer.rest.replace_range(start..end, &formatted);
-            }
+        if let Some(formatted) = formatted {
+            let start = raw_rest.len() - rest.trim_start().len();
+            let end = raw_rest.len() - suffix.len();
+            tokenizer.rest.replace_range(start..end, &formatted);
         }
         result.town = Some(full_name);
         Ok(result.finish(tokenizer.finish(), None))
@@ -280,7 +282,13 @@ fn japanese_number(text: &str) -> Option<u32> {
 
 const HYPHENS: &str = "-－﹣−‐⁃‑‒–—﹘―⎯⏤ーｰ─━";
 
-fn address_number(rest: &str) -> (String, &str) {
+struct AddressNumber<'a> {
+    number: String,
+    suffix: &'a str,
+    formatted: Option<String>,
+}
+
+fn address_number(rest: &str) -> AddressNumber<'_> {
     static NUMBER: LazyLock<regex::Regex> = LazyLock::new(|| {
         let digits = r"([0-9]+|[〇一二三四五六七八九十百千]+)";
         let separator = format!("(?:番地?の?|の|[{HYPHENS}])");
@@ -291,9 +299,13 @@ fn address_number(rest: &str) -> (String, &str) {
     });
     let rest = rest.trim_start();
     let Some(m) = NUMBER.captures(rest) else {
-        return (String::new(), rest);
+        return AddressNumber {
+            number: String::new(),
+            suffix: rest,
+            formatted: None,
+        };
     };
-    let number = (1..=3)
+    let components = (1..=3)
         .filter_map(|i| {
             m.get(i).map(|s| {
                 japanese_number(s.as_str())
@@ -301,7 +313,23 @@ fn address_number(rest: &str) -> (String, &str) {
                     .unwrap_or_else(|| s.as_str().to_owned())
             })
         })
-        .collect::<Vec<_>>()
-        .join("-");
-    (number, &rest[m.get(0).unwrap().end()..])
+        .collect::<Vec<_>>();
+    let end = m.get(0).unwrap().end();
+    let formatted = match components.as_slice() {
+        [block, house, ..] if cfg!(feature = "format-house-number") => {
+            // Keep the third component's original separator, digits and suffix (e.g. -101号).
+            let tail = if m.get(3).is_some() {
+                &rest[m.get(2).unwrap().end()..end]
+            } else {
+                ""
+            };
+            Some(format!("{block}番{house}号{tail}"))
+        }
+        _ => None,
+    };
+    AddressNumber {
+        number: components.join("-"),
+        suffix: &rest[end..],
+        formatted,
+    }
 }

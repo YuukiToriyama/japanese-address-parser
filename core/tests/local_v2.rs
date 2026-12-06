@@ -90,6 +90,29 @@ fn abbreviated_chome_and_house_number_boundaries() {
 }
 
 #[test]
+fn house_number_formatting_preserves_room_and_building_names() {
+    let parser = Parser::from_v2_directory(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/local-v2"),
+    )
+    .unwrap();
+    for (town, rest, formatted) in [
+        ("北町", "7-2-101号室", "7番2号-101号室"),
+        ("北町", "7-2の一〇一号室", "7番2号の一〇一号室"),
+        ("北町", "7-2三井ビル", "7番2号三井ビル"),
+        ("北町", "7番2号室", "7番2号室"),
+        ("見本町", "字山下7-1-101号室", "字山下7番1号-101号室"),
+    ] {
+        let r = parser.parse(&format!("東京都見本市{town}{rest}")).unwrap();
+        let expected = if cfg!(feature = "format-house-number") {
+            formatted
+        } else {
+            rest
+        };
+        assert_eq!(r.address.rest, expected, "{town}{rest}");
+    }
+}
+
+#[test]
 fn kyoto_street_order_selects_the_same_koaza() {
     let parser = Parser::from_v2_directory(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/local-v2"),
